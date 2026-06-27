@@ -21,8 +21,14 @@ import {
   selectThreadMessages,
   selectTool
 } from "@argui/store";
-import { useSyncExternalStore } from "react";
+import { useCallback, useRef, useSyncExternalStore } from "react";
 import { useArguiContext } from "./context.js";
+
+type SelectorCache<TValue> = {
+  readonly selector: (state: ArguiState) => TValue;
+  readonly state: ArguiState;
+  readonly value: TValue;
+};
 
 export function useRuntime() {
   return useArguiContext().runtime;
@@ -35,7 +41,7 @@ export function useRegistry() {
 export function useArguiState(): ArguiState {
   const runtime = useRuntime();
   return useSyncExternalStore(
-    (listener) => runtime.subscribe(listener),
+    useCallback((listener) => runtime.subscribe(() => listener()), [runtime]),
     () => runtime.getSnapshot(),
     () => runtime.getSnapshot()
   );
@@ -43,10 +49,24 @@ export function useArguiState(): ArguiState {
 
 export function useArguiSelector<TValue>(selector: (state: ArguiState) => TValue): TValue {
   const runtime = useRuntime();
+  const cacheRef = useRef<SelectorCache<TValue> | undefined>(undefined);
+  const getSelectedSnapshot = useCallback(() => {
+    const state = runtime.getSnapshot();
+    const cache = cacheRef.current;
+
+    if (cache?.state === state && cache.selector === selector) {
+      return cache.value;
+    }
+
+    const value = selector(state);
+    cacheRef.current = { selector, state, value };
+    return value;
+  }, [runtime, selector]);
+
   return useSyncExternalStore(
-    (listener) => runtime.subscribe(listener),
-    () => selector(runtime.getSnapshot()),
-    () => selector(runtime.getSnapshot())
+    useCallback((listener) => runtime.subscribe(() => listener()), [runtime]),
+    getSelectedSnapshot,
+    getSelectedSnapshot
   );
 }
 
@@ -89,4 +109,3 @@ export function useAttachment(attachmentId: string): AttachmentRecord | undefine
 export function useCitation(citationId: string): CitationRecord | undefined {
   return useArguiSelector((state) => selectCitation(state, citationId));
 }
-
