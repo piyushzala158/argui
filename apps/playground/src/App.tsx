@@ -1,10 +1,10 @@
 import type { ArguiEvent, ArguiRuntime, ArtifactRecord, RuntimeRun } from "@argui/core";
-import { ArguiProvider, useArguiState } from "@argui/react";
+import { ArguiProvider, useArguiState, useMessageParts, useThreadMessages } from "@argui/react";
 import { createInlineRenderer, createArguiRegistry } from "@argui/registry";
 import { createArguiRuntime } from "@argui/runtime";
 import { Artifact, AgentTimeline, Attachment, Citation, Messages, ToolCall } from "@argui/ui";
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   getScenario,
   SCENARIOS,
@@ -32,12 +32,12 @@ weatherRegistry.register(
 
 export function App() {
   const [runtime, setRuntime] = useState(() =>
-    createArguiRuntime({ id: "argui-playground", batchIntervalMs: 24 }),
+    createArguiRuntime({ id: "argui-playground", batchMode: "animationFrame" }),
   );
 
   function resetRuntime() {
     setRuntime(
-      createArguiRuntime({ id: "argui-playground", batchIntervalMs: 24 }),
+      createArguiRuntime({ id: "argui-playground", batchMode: "animationFrame" }),
     );
   }
 
@@ -58,13 +58,17 @@ function Playground({
   const [activeRun, setActiveRun] = useState<RuntimeRun | undefined>();
   const [selectedScenario, setSelectedScenario] =
     useState<PlaygroundScenario>("text");
+  const [lastDurationMs, setLastDurationMs] = useState<number | undefined>();
   const state = useArguiState();
 
   function startScenario() {
     const scenario = getScenario(selectedScenario);
+    const startedAt = performance.now();
+    setLastDurationMs(undefined);
     const run = runtime.start(() => scenario.createStream(), { runId: RUN_ID });
     setActiveRun(run);
     void run.done.finally(() => {
+      setLastDurationMs(Math.round(performance.now() - startedAt));
       setActiveRun((current) => (current?.id === run.id ? undefined : current));
     });
   }
@@ -86,6 +90,7 @@ function Playground({
   function reset() {
     activeRun?.cancel();
     setActiveRun(undefined);
+    setLastDurationMs(undefined);
     resetRuntime();
   }
 
@@ -156,6 +161,12 @@ function Playground({
         </article>
       </section>
 
+      <PerformanceStats
+        runtime={runtime}
+        selectedScenario={selectedScenario}
+        lastDurationMs={lastDurationMs}
+      />
+
       <section className="grid">
         <RecordList title="Tools" ids={toolIds} render={(id) => <ToolCall toolId={id} />} />
         <RecordList title="Agents" ids={agentIds} render={(id) => <AgentTimeline agentId={id} />} />
@@ -169,6 +180,77 @@ function Playground({
         <pre>{JSON.stringify(state, null, 2)}</pre>
       </details>
     </main>
+  );
+}
+
+function PerformanceStats({
+  runtime,
+  selectedScenario,
+  lastDurationMs,
+}: {
+  readonly runtime: ArguiRuntime;
+  readonly selectedScenario: PlaygroundScenario;
+  readonly lastDurationMs: number | undefined;
+}) {
+  const [batchCount, setBatchCount] = useState(0);
+  const [eventCount, setEventCount] = useState(0);
+
+  useEffect(() => {
+    setBatchCount(0);
+    setEventCount(0);
+    return runtime.subscribe((_state, events) => {
+      setBatchCount((current) => current + 1);
+      setEventCount((current) => current + events.length);
+    });
+  }, [runtime, selectedScenario]);
+
+  return (
+    <section className="metrics" aria-label="Performance counters">
+      <article>
+        <span>Runtime batches</span>
+        <strong>{batchCount}</strong>
+      </article>
+      <article>
+        <span>Events processed</span>
+        <strong>{eventCount}</strong>
+      </article>
+      <article>
+        <MessageRenderMetric />
+      </article>
+      <article>
+        <PartRenderMetric />
+      </article>
+      <article>
+        <span>Last duration</span>
+        <strong>{lastDurationMs === undefined ? "n/a" : `${lastDurationMs}ms`}</strong>
+      </article>
+    </section>
+  );
+}
+
+function MessageRenderMetric() {
+  const renderCount = useRenderCount();
+  const messages = useThreadMessages(THREAD_ID);
+
+  return (
+    <>
+      <span>Message renders</span>
+      <strong>{renderCount}</strong>
+      <small>{messages.length} messages selected</small>
+    </>
+  );
+}
+
+function PartRenderMetric() {
+  const renderCount = useRenderCount();
+  const messageParts = useMessageParts("message-performance");
+
+  return (
+    <>
+      <span>Part renders</span>
+      <strong>{renderCount}</strong>
+      <small>{messageParts.length} performance parts selected</small>
+    </>
   );
 }
 
@@ -220,6 +302,12 @@ function RecordList({
       )}
     </article>
   );
+}
+
+function useRenderCount(): number {
+  const count = useRef(0);
+  count.current += 1;
+  return count.current;
 }
 
 function toEventBatch(id: number, events: readonly ArguiEvent[]): EventBatch {

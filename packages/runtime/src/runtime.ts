@@ -16,9 +16,12 @@ import { createRetrySourceUnavailableError } from "./errors.js";
 
 export type CreateArguiRuntimeOptions = {
   readonly id?: string;
+  readonly batchMode?: RuntimeBatchMode;
   readonly batchIntervalMs?: number;
   readonly store?: ReturnType<typeof createArguiStore>;
 };
+
+export type RuntimeBatchMode = "microtask" | "timer" | "animationFrame";
 
 type RunState = {
   readonly id: string;
@@ -30,11 +33,14 @@ type RunState = {
 export function createArguiRuntime(options: CreateArguiRuntimeOptions = {}): ArguiRuntime {
   const store = options.store ?? createArguiStore();
   const id = options.id ?? "argui-runtime";
+  const batchMode = options.batchMode ?? "timer";
   const batchIntervalMs = options.batchIntervalMs ?? 0;
   const listeners = new Set<RuntimeListener>();
   const runs = new Map<string, RunState>();
   let queue: ArguiEvent[] = [];
+  let flushScheduled = false;
   let flushTimer: ReturnType<typeof setTimeout> | undefined;
+  let animationFrameId: number | undefined;
 
   // Runtime subscribers observe store commits, not raw dispatch calls.
   // This keeps high-frequency stream deltas batched behind one notification.
@@ -45,9 +51,18 @@ export function createArguiRuntime(options: CreateArguiRuntimeOptions = {}): Arg
   });
 
   function flush(): void {
+    flushScheduled = false;
     if (flushTimer !== undefined) {
       clearTimeout(flushTimer);
       flushTimer = undefined;
+    }
+
+    if (animationFrameId !== undefined) {
+      const cancelFrame = globalThis.cancelAnimationFrame;
+      if (typeof cancelFrame === "function") {
+        cancelFrame(animationFrameId);
+      }
+      animationFrameId = undefined;
     }
 
     if (queue.length === 0) {
@@ -60,7 +75,24 @@ export function createArguiRuntime(options: CreateArguiRuntimeOptions = {}): Arg
   }
 
   function scheduleFlush(): void {
-    if (flushTimer !== undefined) {
+    if (flushScheduled) {
+      return;
+    }
+
+    flushScheduled = true;
+
+    if (batchMode === "microtask") {
+      queueMicrotask(flush);
+      return;
+    }
+
+    if (batchMode === "animationFrame") {
+      const requestFrame = globalThis.requestAnimationFrame;
+      if (typeof requestFrame === "function") {
+        animationFrameId = requestFrame(() => flush());
+        return;
+      }
+      flushTimer = setTimeout(flush, 16);
       return;
     }
 

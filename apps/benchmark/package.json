@@ -1,0 +1,17 @@
+{
+  "name": "@argui/benchmark",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "clean": "rm -rf dist",
+    "start": "pnpm build && node dist/index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@argui/core": "workspace:*",
+    "@argui/runtime": "workspace:*",
+    "@argui/store": "workspace:*"
+  }
+}

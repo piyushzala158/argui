@@ -1,7 +1,15 @@
 import { createEventMapper } from "@argui/adapter-custom";
 import type { ArguiEvent } from "@argui/core";
 
-export type PlaygroundScenario = "text" | "tool" | "agent" | "artifact" | "references" | "custom-backend" | "lifecycle";
+export type PlaygroundScenario =
+  | "text"
+  | "tool"
+  | "agent"
+  | "artifact"
+  | "references"
+  | "custom-backend"
+  | "performance"
+  | "lifecycle";
 
 export type ScenarioDefinition = {
   readonly id: PlaygroundScenario;
@@ -51,6 +59,12 @@ export const SCENARIOS: readonly ScenarioDefinition[] = [
     label: "Custom backend",
     description: "Maps non-Argui backend events into Argui events through @argui/adapter-custom.",
     createStream: () => createCustomBackendStream()
+  },
+  {
+    id: "performance",
+    label: "Performance stream",
+    description: "Streams 2,000 text deltas to exercise batching, selector stability, and render counters.",
+    createStream: () => createPerformanceStream()
   },
   {
     id: "lifecycle",
@@ -196,6 +210,21 @@ function createCustomBackendStream(): AsyncIterable<ArguiEvent> {
   });
 
   return adapter.stream(customBackendEvents());
+}
+
+async function* createPerformanceStream(): AsyncIterable<ArguiEvent> {
+  yield event("message.start", { id: "message-performance", threadId: THREAD_ID, role: "assistant" });
+  yield event("text.start", { id: "part-performance", messageId: "message-performance" });
+
+  for (let index = 0; index < 2_000; index += 1) {
+    if (index > 0 && index % 100 === 0) {
+      await delay(0);
+    }
+    yield event("text.delta", { id: "part-performance", delta: index % 20 === 0 ? " " : "." });
+  }
+
+  yield event("text.end", { id: "part-performance" });
+  yield event("message.end", { id: "message-performance" });
 }
 
 async function* createLifecycleStream(): AsyncIterable<ArguiEvent> {

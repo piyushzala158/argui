@@ -27,6 +27,18 @@ importers:
         specifier: ^3.2.4
         version: 3.2.6
 
+  apps/benchmark:
+    dependencies:
+      '@argui/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@argui/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+      '@argui/store':
+        specifier: workspace:*
+        version: link:../../packages/store
+
   apps/playground:
     dependencies:
       '@argui/adapter-custom':

@@ -18,4 +18,4 @@ export {
   useThreadMessages,
   useTool
 } from "./hooks.js";
-
+export type { ArguiSelector, ArguiSelectorEquality } from "./hooks.js";

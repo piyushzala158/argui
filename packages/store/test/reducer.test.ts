@@ -87,4 +87,81 @@ describe("@argui/store reducer", () => {
     expect(withoutAttachment.attachments["attachment-1"]).toBeUndefined();
     expect(withoutAttachment.indexes.messageAttachments["message-1"]).toEqual([]);
   });
+
+  it("keeps empty relationship selector arrays referentially stable", () => {
+    const state = createInitialState();
+
+    expect(selectThreadMessages(state, "missing-thread")).toBe(
+      selectThreadMessages(state, "another-missing-thread")
+    );
+    expect(selectMessageParts(state, "missing-message")).toBe(
+      selectMessageParts(state, "another-missing-message")
+    );
+  });
+
+  it("keeps thread message selector results stable during text deltas", () => {
+    const events: readonly ArguiEvent[] = [
+      {
+        ...base,
+        type: "message.start",
+        payload: { id: "message-1", threadId: "thread-1", role: "assistant" }
+      },
+      {
+        ...base,
+        id: "event-2",
+        type: "text.start",
+        payload: { id: "part-1", messageId: "message-1" }
+      }
+    ];
+    const state = events.reduce(reduceArguiEvent, createInitialState());
+
+    const messages = selectThreadMessages(state, "thread-1");
+    const nextState = reduceArguiEvent(state, {
+      ...base,
+      id: "event-3",
+      type: "text.delta",
+      payload: { id: "part-1", delta: "A" }
+    });
+
+    expect(selectThreadMessages(nextState, "thread-1")).toBe(messages);
+  });
+
+  it("keeps message part selector results stable for unrelated part updates", () => {
+    const events: readonly ArguiEvent[] = [
+      {
+        ...base,
+        type: "message.start",
+        payload: { id: "message-1", threadId: "thread-1", role: "assistant" }
+      },
+      {
+        ...base,
+        id: "event-2",
+        type: "text.start",
+        payload: { id: "part-1", messageId: "message-1" }
+      },
+      {
+        ...base,
+        id: "event-3",
+        type: "message.start",
+        payload: { id: "message-2", threadId: "thread-1", role: "assistant" }
+      },
+      {
+        ...base,
+        id: "event-4",
+        type: "text.start",
+        payload: { id: "part-2", messageId: "message-2" }
+      }
+    ];
+    const state = events.reduce(reduceArguiEvent, createInitialState());
+
+    const messageOneParts = selectMessageParts(state, "message-1");
+    const nextState = reduceArguiEvent(state, {
+      ...base,
+      id: "event-5",
+      type: "text.delta",
+      payload: { id: "part-2", delta: "B" }
+    });
+
+    expect(selectMessageParts(nextState, "message-1")).toBe(messageOneParts);
+  });
 });

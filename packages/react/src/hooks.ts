@@ -25,10 +25,12 @@ import { useCallback, useRef, useSyncExternalStore } from "react";
 import { useArguiContext } from "./context.js";
 
 type SelectorCache<TValue> = {
-  readonly selector: (state: ArguiState) => TValue;
   readonly state: ArguiState;
   readonly value: TValue;
 };
+
+export type ArguiSelectorEquality<TValue> = (previous: TValue, next: TValue) => boolean;
+export type ArguiSelector<TValue> = (state: ArguiState) => TValue;
 
 export function useRuntime() {
   return useArguiContext().runtime;
@@ -47,24 +49,53 @@ export function useArguiState(): ArguiState {
   );
 }
 
-export function useArguiSelector<TValue>(selector: (state: ArguiState) => TValue): TValue {
+export function useArguiSelector<TValue>(
+  selector: ArguiSelector<TValue>,
+  isEqual: ArguiSelectorEquality<TValue> = Object.is
+): TValue {
   const runtime = useRuntime();
+  const selectorRef = useRef(selector);
+  const equalityRef = useRef(isEqual);
   const cacheRef = useRef<SelectorCache<TValue> | undefined>(undefined);
+
+  selectorRef.current = selector;
+  equalityRef.current = isEqual;
+
   const getSelectedSnapshot = useCallback(() => {
     const state = runtime.getSnapshot();
     const cache = cacheRef.current;
 
-    if (cache?.state === state && cache.selector === selector) {
+    if (cache?.state === state) {
       return cache.value;
     }
 
-    const value = selector(state);
-    cacheRef.current = { selector, state, value };
+    const value = selectorRef.current(state);
+    if (cache !== undefined && equalityRef.current(cache.value, value)) {
+      cacheRef.current = { state, value: cache.value };
+      return cache.value;
+    }
+
+    cacheRef.current = { state, value };
     return value;
-  }, [runtime, selector]);
+  }, [runtime]);
 
   return useSyncExternalStore(
-    useCallback((listener) => runtime.subscribe(() => listener()), [runtime]),
+    useCallback(
+      (listener) =>
+        runtime.subscribe((state) => {
+          const cache = cacheRef.current;
+          const value = selectorRef.current(state);
+
+          if (cache !== undefined && equalityRef.current(cache.value, value)) {
+            cacheRef.current = { state, value: cache.value };
+            return;
+          }
+
+          cacheRef.current = { state, value };
+          listener();
+        }),
+      [runtime]
+    ),
     getSelectedSnapshot,
     getSelectedSnapshot
   );
