@@ -10,9 +10,13 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@argui/adapter-custom": "workspace:*",
     "@argui/core": "workspace:*",
+    "@argui/react": "workspace:*",
+    "@argui/registry": "workspace:*",
     "@argui/runtime": "workspace:*",
     "@argui/store": "workspace:*",
+    "@argui/ui": "workspace:*",
     "react": "^19.1.1",
     "react-dom": "^19.1.1"
   },

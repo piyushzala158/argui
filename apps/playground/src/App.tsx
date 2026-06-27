@@ -1,35 +1,64 @@
-import type {
-  AgentRecord,
-  ArguiState,
-  ArtifactRecord,
-  AttachmentRecord,
-  CitationRecord,
-  MessageRecord,
-  PartRecord,
-  RuntimeRun,
-  ToolRecord,
-} from "@argui/core";
+import type { ArguiEvent, ArguiRuntime, ArtifactRecord, RuntimeRun } from "@argui/core";
+import { ArguiProvider, useArguiState } from "@argui/react";
+import { createInlineRenderer, createArguiRegistry } from "@argui/registry";
 import { createArguiRuntime } from "@argui/runtime";
-import { selectMessageParts, selectThreadMessages } from "@argui/store";
-import { useState } from "react";
+import { Artifact, AgentTimeline, Attachment, Citation, Messages, ToolCall } from "@argui/ui";
+import type { ReactNode } from "react";
+import { useEffect, useState } from "react";
 import {
   getScenario,
   SCENARIOS,
   type PlaygroundScenario,
 } from "./fake-streams";
-import { useRuntimeSnapshot } from "./use-runtime-snapshot";
 
 const THREAD_ID = "playground-thread";
 const RUN_ID = "playground-run";
+
+type EventBatch = {
+  readonly id: number;
+  readonly eventTypes: readonly string[];
+};
+
+const weatherRegistry = createArguiRegistry();
+weatherRegistry.register(
+  "artifact:weather",
+  createInlineRenderer(({ artifact }: { readonly artifact?: ArtifactRecord }) => (
+    <article className="weather-card">
+      <strong>{artifact?.title ?? "Weather"}</strong>
+      <span>{JSON.stringify(artifact?.content ?? {})}</span>
+    </article>
+  )),
+);
 
 export function App() {
   const [runtime, setRuntime] = useState(() =>
     createArguiRuntime({ id: "argui-playground", batchIntervalMs: 24 }),
   );
+
+  function resetRuntime() {
+    setRuntime(
+      createArguiRuntime({ id: "argui-playground", batchIntervalMs: 24 }),
+    );
+  }
+
+  return (
+    <ArguiProvider runtime={runtime} registry={weatherRegistry}>
+      <Playground runtime={runtime} resetRuntime={resetRuntime} />
+    </ArguiProvider>
+  );
+}
+
+function Playground({
+  runtime,
+  resetRuntime,
+}: {
+  readonly runtime: ArguiRuntime;
+  readonly resetRuntime: () => void;
+}) {
   const [activeRun, setActiveRun] = useState<RuntimeRun | undefined>();
   const [selectedScenario, setSelectedScenario] =
     useState<PlaygroundScenario>("text");
-  const { state, eventLog } = useRuntimeSnapshot(runtime);
+  const state = useArguiState();
 
   function startScenario() {
     const scenario = getScenario(selectedScenario);
@@ -54,23 +83,25 @@ export function App() {
     }
   }
 
-  function resetRuntime() {
+  function reset() {
     activeRun?.cancel();
     setActiveRun(undefined);
-    setRuntime(
-      createArguiRuntime({ id: "argui-playground", batchIntervalMs: 24 }),
-    );
+    resetRuntime();
   }
 
   const isRunning = activeRun?.getStatus() === "running";
-  const messages = selectThreadMessages(state, THREAD_ID);
+  const toolIds = Object.keys(state.tools);
+  const agentIds = Object.keys(state.agents);
+  const artifactIds = Object.keys(state.artifacts);
+  const attachmentIds = Object.keys(state.attachments);
+  const citationIds = Object.keys(state.citations);
 
   return (
     <main className="shell">
       <section className="toolbar" aria-label="Playground controls">
         <div>
           <p className="eyebrow">Argui playground</p>
-          <h1>Runtime and store harness</h1>
+          <h1>React SDK and UI harness</h1>
         </div>
 
         <label className="field">
@@ -103,7 +134,7 @@ export function App() {
           <button type="button" onClick={retryScenario} disabled={isRunning}>
             Retry
           </button>
-          <button type="button" onClick={resetRuntime}>
+          <button type="button" onClick={reset}>
             Reset
           </button>
         </div>
@@ -115,60 +146,22 @@ export function App() {
 
       <section className="grid">
         <article className="panel">
-          <h2>Rendered state</h2>
-          {messages.length === 0 ? (
-            <p className="empty">
-              Start a scenario to see normalized Argui state rendered through
-              manual selectors.
-            </p>
-          ) : (
-            <MessageList messages={messages} state={state} />
-          )}
+          <h2>Default UI renderers</h2>
+          <Messages threadId={THREAD_ID} />
         </article>
 
         <article className="panel">
           <h2>Event batches</h2>
-          {eventLog.length === 0 ? (
-            <p className="empty">No runtime notifications yet.</p>
-          ) : (
-            <ol className="event-log">
-              {eventLog.map((batch) => (
-                <li key={batch.id}>
-                  <strong>Batch {batch.id}</strong>
-                  <span>{batch.eventTypes.join(", ")}</span>
-                </li>
-              ))}
-            </ol>
-          )}
+          <EventLog runtime={runtime} />
         </article>
       </section>
 
       <section className="grid">
-        <RecordPanel
-          title="Tools"
-          records={state.tools}
-          renderRecord={renderTool}
-        />
-        <RecordPanel
-          title="Agents"
-          records={state.agents}
-          renderRecord={renderAgent}
-        />
-        <RecordPanel
-          title="Artifacts"
-          records={state.artifacts}
-          renderRecord={renderArtifact}
-        />
-        <RecordPanel
-          title="Attachments"
-          records={state.attachments}
-          renderRecord={renderAttachment}
-        />
-        <RecordPanel
-          title="Citations"
-          records={state.citations}
-          renderRecord={renderCitation}
-        />
+        <RecordList title="Tools" ids={toolIds} render={(id) => <ToolCall toolId={id} />} />
+        <RecordList title="Agents" ids={agentIds} render={(id) => <AgentTimeline agentId={id} />} />
+        <RecordList title="Artifacts" ids={artifactIds} render={(id) => <Artifact artifactId={id} />} />
+        <RecordList title="Attachments" ids={attachmentIds} render={(id) => <Attachment attachmentId={id} />} />
+        <RecordList title="Citations" ids={citationIds} render={(id) => <Citation citationId={id} />} />
       </section>
 
       <details className="debug">
@@ -179,88 +172,59 @@ export function App() {
   );
 }
 
-function MessageList({
-  messages,
-  state,
-}: {
-  readonly messages: readonly MessageRecord[];
-  readonly state: ArguiState;
-}) {
-  return (
-    <div className="messages">
-      {messages.map((message) => (
-        <section className="message" key={message.id}>
-          <header>
-            <strong>{message.role}</strong>
-            <span>{message.status}</span>
-          </header>
-          <PartList parts={selectMessageParts(state, message.id)} />
-        </section>
-      ))}
-    </div>
-  );
-}
+function EventLog({ runtime }: { readonly runtime: ArguiRuntime }) {
+  const [eventLog, setEventLog] = useState<readonly EventBatch[]>([]);
 
-function PartList({ parts }: { readonly parts: readonly PartRecord[] }) {
-  if (parts.length === 0) {
-    return <p className="empty">No parts for this message.</p>;
+  useEffect(() => {
+    return runtime.subscribe((_state, events) => {
+      setEventLog((current) => [toEventBatch(current.length + 1, events), ...current].slice(0, 12));
+    });
+  }, [runtime]);
+
+  if (eventLog.length === 0) {
+    return <p className="empty">No runtime notifications yet.</p>;
   }
 
   return (
-    <div className="parts">
-      {parts.map((part) => (
-        <article className="part" key={part.id}>
-          <span>{part.type}</span>
-          <p>{part.content || "(empty)"}</p>
-        </article>
+    <ol className="event-log">
+      {eventLog.map((batch) => (
+        <li key={batch.id}>
+          <strong>Batch {batch.id}</strong>
+          <span>{batch.eventTypes.join(", ")}</span>
+        </li>
       ))}
-    </div>
+    </ol>
   );
 }
 
-function RecordPanel<TRecord>({
+function RecordList({
   title,
-  records,
-  renderRecord,
+  ids,
+  render,
 }: {
   readonly title: string;
-  readonly records: Readonly<Record<string, TRecord>>;
-  readonly renderRecord: (record: TRecord) => string;
+  readonly ids: readonly string[];
+  readonly render: (id: string) => ReactNode;
 }) {
-  const values = Object.values(records);
-
   return (
     <article className="panel compact">
       <h2>{title}</h2>
-      {values.length === 0 ? (
+      {ids.length === 0 ? (
         <p className="empty">None yet.</p>
       ) : (
-        <ul className="records">
-          {values.map((record, index) => (
-            <li key={index}>{renderRecord(record)}</li>
+        <div className="records">
+          {ids.map((id) => (
+            <div key={id}>{render(id)}</div>
           ))}
-        </ul>
+        </div>
       )}
     </article>
   );
 }
 
-function renderTool(tool: ToolRecord): string {
-  return `${tool.name} -> ${tool.status}`;
-}
-
-function renderAgent(agent: AgentRecord): string {
-  return `${agent.name ?? agent.id} -> ${agent.status}`;
-}
-
-function renderArtifact(artifact: ArtifactRecord): string {
-  return `${artifact.title ?? artifact.id} (${artifact.type}) -> ${artifact.status}`;
-}
-
-function renderAttachment(attachment: AttachmentRecord): string {
-  return `${attachment.name}${attachment.mediaType === undefined ? "" : ` (${attachment.mediaType})`}`;
-}
-
-function renderCitation(citation: CitationRecord): string {
-  return citation.title ?? citation.source ?? citation.id;
+function toEventBatch(id: number, events: readonly ArguiEvent[]): EventBatch {
+  return {
+    id,
+    eventTypes: events.map((event) => event.type),
+  };
 }

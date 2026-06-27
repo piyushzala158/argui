@@ -1,6 +1,7 @@
+import { createEventMapper } from "@argui/adapter-custom";
 import type { ArguiEvent } from "@argui/core";
 
-export type PlaygroundScenario = "text" | "tool" | "agent" | "artifact" | "references" | "lifecycle";
+export type PlaygroundScenario = "text" | "tool" | "agent" | "artifact" | "references" | "custom-backend" | "lifecycle";
 
 export type ScenarioDefinition = {
   readonly id: PlaygroundScenario;
@@ -44,6 +45,12 @@ export const SCENARIOS: readonly ScenarioDefinition[] = [
     label: "Attachment/Citation",
     description: "Adds a file attachment and citation linked to a message.",
     createStream: () => createReferenceStream()
+  },
+  {
+    id: "custom-backend",
+    label: "Custom backend",
+    description: "Maps non-Argui backend events into Argui events through @argui/adapter-custom.",
+    createStream: () => createCustomBackendStream()
   },
   {
     id: "lifecycle",
@@ -137,6 +144,58 @@ async function* createReferenceStream(): AsyncIterable<ArguiEvent> {
     quote: "Everything that enters Argui becomes an event."
   });
   yield event("message.end", { id: "message-reference" });
+}
+
+type CustomBackendEvent =
+  | { readonly kind: "start"; readonly messageId: string }
+  | { readonly kind: "chunk"; readonly partId: string; readonly text: string }
+  | { readonly kind: "weather"; readonly artifactId: string; readonly tempC: number }
+  | { readonly kind: "done"; readonly messageId: string; readonly partId: string };
+
+async function* customBackendEvents(): AsyncIterable<CustomBackendEvent> {
+  yield { kind: "start", messageId: "message-custom" };
+  yield { kind: "chunk", partId: "part-custom", text: "This stream started as a custom backend protocol. " };
+  await delay(220);
+  yield { kind: "weather", artifactId: "artifact-weather", tempC: 34 };
+  await delay(220);
+  yield { kind: "chunk", partId: "part-custom", text: "Argui mapped it into standard events." };
+  yield { kind: "done", messageId: "message-custom", partId: "part-custom" };
+}
+
+function createCustomBackendStream(): AsyncIterable<ArguiEvent> {
+  const adapter = createEventMapper<CustomBackendEvent>({
+    runId: RUN_ID,
+    map(backendEvent) {
+      if (backendEvent.kind === "start") {
+        return [
+          event("message.start", { id: backendEvent.messageId, threadId: THREAD_ID, role: "assistant" }),
+          event("text.start", { id: "part-custom", messageId: backendEvent.messageId })
+        ];
+      }
+
+      if (backendEvent.kind === "chunk") {
+        return event("text.delta", { id: backendEvent.partId, delta: backendEvent.text });
+      }
+
+      if (backendEvent.kind === "weather") {
+        return event("artifact.create", {
+          id: backendEvent.artifactId,
+          type: "weather",
+          messageId: "message-custom",
+          title: "Weather",
+          content: { city: "Ahmedabad", tempC: backendEvent.tempC }
+        });
+      }
+
+      return [
+        event("text.end", { id: backendEvent.partId }),
+        event("artifact.end", { id: "artifact-weather" }),
+        event("message.end", { id: backendEvent.messageId })
+      ];
+    }
+  });
+
+  return adapter.stream(customBackendEvents());
 }
 
 async function* createLifecycleStream(): AsyncIterable<ArguiEvent> {

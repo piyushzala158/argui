@@ -29,15 +29,27 @@ importers:
 
   apps/playground:
     dependencies:
+      '@argui/adapter-custom':
+        specifier: workspace:*
+        version: link:../../packages/adapter-custom
       '@argui/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@argui/react':
+        specifier: workspace:*
+        version: link:../../packages/react
+      '@argui/registry':
+        specifier: workspace:*
+        version: link:../../packages/registry
       '@argui/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
       '@argui/store':
         specifier: workspace:*
         version: link:../../packages/store
+      '@argui/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       react:
         specifier: ^19.1.1
         version: 19.2.7
@@ -58,7 +70,41 @@ importers:
         specifier: ^6.3.5
         version: 6.4.3
 
+  packages/adapter-custom:
+    dependencies:
+      '@argui/core':
+        specifier: workspace:*
+        version: link:../core
+
   packages/core: {}
+
+  packages/react:
+    dependencies:
+      '@argui/core':
+        specifier: workspace:*
+        version: link:../core
+      '@argui/registry':
+        specifier: workspace:*
+        version: link:../registry
+      '@argui/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@argui/store':
+        specifier: workspace:*
+        version: link:../store
+    devDependencies:
+      '@types/react':
+        specifier: ^19.1.9
+        version: 19.2.17
+      react:
+        specifier: ^19.1.1
+        version: 19.2.7
+
+  packages/registry:
+    dependencies:
+      '@argui/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/runtime:
     dependencies:
@@ -74,6 +120,25 @@ importers:
       '@argui/core':
         specifier: workspace:*
         version: link:../core
+
+  packages/ui:
+    dependencies:
+      '@argui/core':
+        specifier: workspace:*
+        version: link:../core
+      '@argui/react':
+        specifier: workspace:*
+        version: link:../react
+      '@argui/registry':
+        specifier: workspace:*
+        version: link:../registry
+    devDependencies:
+      '@types/react':
+        specifier: ^19.1.9
+        version: 19.2.17
+      react:
+        specifier: ^19.1.1
+        version: 19.2.7
 
 packages:
 
