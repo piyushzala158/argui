@@ -13,6 +13,10 @@ import type {
 import type { ArguiError, ArguiMetadata } from "./shared.js";
 import type { MessageRole, PartKind } from "./entities.js";
 
+/**
+ * Every provider-specific chunk should be normalized into this event shape
+ * before it reaches the runtime or store.
+ */
 export type ArguiEventBase<TType extends string, TPayload = unknown> = {
   readonly id: EventId;
   readonly type: TType;
@@ -142,4 +146,3 @@ export type ArguiEvent =
   | CustomEvent;
 
 export type ArguiEventType = ArguiEvent["type"];
-

@@ -260,11 +260,19 @@ export function reduceArguiEvent(state: ArguiState, event: ArguiEvent): ArguiSta
     }
 
     case "attachment.remove": {
-      if (state.attachments[event.payload.id] === undefined) {
+      const attachment = state.attachments[event.payload.id];
+      if (attachment === undefined) {
         return state;
       }
       const attachments = omitRecord(state.attachments, event.payload.id);
-      return { ...state, attachments };
+      return {
+        ...state,
+        attachments,
+        indexes:
+          attachment.messageId === undefined
+            ? state.indexes
+            : removeFromIndex(state.indexes, "messageAttachments", attachment.messageId, attachment.id)
+      };
     }
 
     case "citation.add": {
@@ -432,11 +440,34 @@ function updateIndex(
     return indexes;
   }
 
+  // Relationship indexes are the only source for ordered entity lists.
+  // Entity records stay normalized for O(1) lookup by ID.
   return {
     ...indexes,
     [indexName]: {
       ...index,
       [ownerId]: [...existing, childId]
+    }
+  };
+}
+
+function removeFromIndex(
+  indexes: ArguiIndexes,
+  indexName: keyof ArguiIndexes,
+  ownerId: string,
+  childId: string
+): ArguiIndexes {
+  const index = indexes[indexName];
+  const existing = index[ownerId];
+  if (existing === undefined || !existing.includes(childId)) {
+    return indexes;
+  }
+
+  return {
+    ...indexes,
+    [indexName]: {
+      ...index,
+      [ownerId]: existing.filter((id) => id !== childId)
     }
   };
 }

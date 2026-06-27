@@ -36,6 +36,8 @@ export function createArguiRuntime(options: CreateArguiRuntimeOptions = {}): Arg
   let queue: ArguiEvent[] = [];
   let flushTimer: ReturnType<typeof setTimeout> | undefined;
 
+  // Runtime subscribers observe store commits, not raw dispatch calls.
+  // This keeps high-frequency stream deltas batched behind one notification.
   store.subscribe((state, events) => {
     for (const listener of listeners) {
       listener(state, events);
@@ -131,6 +133,8 @@ export function createArguiRuntime(options: CreateArguiRuntimeOptions = {}): Arg
   async function pumpSource(source: RuntimeEventSource, run: RunState, signal: AbortSignal): Promise<void> {
     try {
       for await (const event of source) {
+        // Cancellation is cooperative: sources that block between yields need
+        // their own AbortSignal handling in the adapter/parser layer.
         if (signal.aborted) {
           run.status = "cancelled";
           return;

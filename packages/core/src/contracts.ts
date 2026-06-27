@@ -18,6 +18,11 @@ export type RuntimeStartOptions = {
 };
 
 export type RuntimeEventSource = AsyncIterable<ArguiEvent>;
+
+/**
+ * A factory is required for retry because most AsyncIterable instances are
+ * one-shot streams. Reusing the same stream would silently drop events.
+ */
 export type RuntimeEventSourceFactory = () => RuntimeEventSource;
 export type RuntimeEventInput = RuntimeEventSource | RuntimeEventSourceFactory;
 

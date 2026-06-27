@@ -69,5 +69,22 @@ describe("@argui/store reducer", () => {
     expect(nextState.threads).toBe(state.threads);
     expect(nextState.parts).not.toBe(state.parts);
   });
-});
 
+  it("removes attachments from relationship indexes", () => {
+    const withAttachment = reduceArguiEvent(createInitialState(), {
+      ...base,
+      type: "attachment.add",
+      payload: { id: "attachment-1", messageId: "message-1", name: "brief.pdf" }
+    });
+
+    const withoutAttachment = reduceArguiEvent(withAttachment, {
+      ...base,
+      id: "event-2",
+      type: "attachment.remove",
+      payload: { id: "attachment-1" }
+    });
+
+    expect(withoutAttachment.attachments["attachment-1"]).toBeUndefined();
+    expect(withoutAttachment.indexes.messageAttachments["message-1"]).toEqual([]);
+  });
+});
